@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Penguini
+Comment=Let Claude work your desktop
+Exec=penguini
+Icon=utilities-terminal
+Categories=Utility;

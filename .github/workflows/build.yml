@@ -1,0 +1,57 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build and test
+        run: scripts/build.sh
+
+      - name: Package
+        run: |
+          base=$(sed -n "s/^  version: '\(.*\)',$/\1/p" meson.build)
+          case "$GITHUB_REF" in
+            refs/tags/v*) version=${GITHUB_REF_NAME#v} ;;
+            *) version="$base+git$GITHUB_RUN_NUMBER" ;;
+          esac
+          scripts/package.sh "$version"
+
+      - name: Install on a clean system
+        run: scripts/test-package.sh dist/*.deb
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: penguini-deb
+          path: dist/*.deb
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: penguini-deb
+          path: dist
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A fixed name too, so one address always gets the newest package.
+          cp dist/penguini_*.deb dist/penguini_amd64.deb
+          gh release create "$GITHUB_REF_NAME" dist/*.deb \
+            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes

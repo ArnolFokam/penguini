@@ -1,7 +1,9 @@
 """Connect the prompt box to one Claude Code session that drives the desktop."""
 import ast
+import fcntl
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -12,9 +14,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 STATE = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "penguini"
-BOX = Path(os.environ.get("PENGUINI_BOX",
-                          ROOT / "build/ubuntu-22.04/penguini-prompt"))
-GHOST = ROOT / "build/ubuntu-22.04/penguini-ghost"
+# Installed from the package, the programs are in bin/; in a checkout, build/.
+BIN = ROOT / "bin" if (ROOT / "bin").is_dir() else ROOT / "build/ubuntu-22.04"
+BOX = Path(os.environ.get("PENGUINI_BOX", BIN / "penguini-prompt"))
+GHOST = BIN / "penguini-ghost"
 GHOST_PIPE = STATE / "ghost.pipe"
 MAX_ACTIONS = 80  # per request
 MAX_SECONDS = 600  # per request
@@ -98,6 +101,12 @@ def action_text(name, args):
     }.get(name, name)
 
 
+def find_claude():
+    """Apps started from GNOME's menu may not have ~/.local/bin on PATH."""
+    local = Path.home() / ".local/bin/claude"
+    return shutil.which("claude") or (str(local) if local.exists() else None)
+
+
 def descendants(pid):
     children = {}
     for stat in Path("/proc").glob("[0-9]*/stat"):
@@ -146,7 +155,7 @@ class Agent:
                   "args": [str(ROOT / "agent/driver.py")],
                   "env": {"PENGUINI_GHOST": str(GHOST_PIPE)}}
         command = [
-            "claude", "-p", "--verbose",
+            find_claude() or "claude", "-p", "--verbose",
             "--input-format", "stream-json", "--output-format", "stream-json",
             "--include-partial-messages",
             # Only the driver's tools: no shell, files, web or connectors.
@@ -167,6 +176,11 @@ class Agent:
     def ask(self, text):
         with self.lock:
             if self.busy_since:
+                return
+            if not find_claude():
+                self.note("Claude Code is not installed. Install it, sign in, "
+                          "and send your request again.")
+                self.tell_box("idle")
                 return
             if self.process is None or self.process.poll() is not None:
                 self.process = subprocess.Popen(
@@ -336,6 +350,11 @@ def main():
     if not BOX.exists() or not GHOST.exists():
         sys.exit("Build first: scripts/build.sh")
     STATE.mkdir(parents=True, exist_ok=True)
+    lock = open(STATE / "lock", "w")  # held until the app exits
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        sys.exit("Penguini is already running")
     box = subprocess.Popen([str(BOX)], text=True, stdin=subprocess.PIPE,
                            stdout=subprocess.PIPE, start_new_session=True)
     agent = Agent(box)

@@ -4,6 +4,6 @@
 set -eu
 cd "$(dirname "$0")/.."
 uv venv --python /usr/bin/python3 --system-site-packages .venv
-uv pip install --python .venv/bin/python 'mcp>=1,<2' 'faster-whisper>=1,<2'
+uv pip install --python .venv/bin/python -r packaging/requirements.txt
 # Fetch the speech model now rather than on the first use of the microphone.
 .venv/bin/python -c 'import sys; sys.path.insert(0, "agent"); import voice; voice.load_model()'

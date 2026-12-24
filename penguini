@@ -1,0 +1,5 @@
+#!/bin/sh
+# Start the prompt box connected to Claude Code.
+root=$(cd "$(dirname "$0")" && pwd)
+[ -x "$root/.venv/bin/python" ] || { echo "Run scripts/setup.sh first" >&2; exit 1; }
+exec "$root/.venv/bin/python" "$root/agent/penguini.py" "$@"

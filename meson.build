@@ -3,15 +3,14 @@ project('penguini', 'c',
   meson_version: '>=0.61',
   default_options: ['c_std=c11', 'warning_level=2', 'werror=true'])
 
-# Ubuntu 22.04 ships wlroots 0.15. Its API changes between releases,
-# so pin the minor version.
-wlroots = dependency('wlroots', version: ['>=0.15', '<0.16'])
-wayland_server = dependency('wayland-server')
+gtk = dependency('gtk+-3.0')
 
-penguini = executable('penguini',
-  'src/main.c',
-  c_args: ['-DWLR_USE_UNSTABLE', '-D_POSIX_C_SOURCE=200809L'],
-  dependencies: [wlroots, wayland_server],
-  install: true)
+# The floating box the user types or speaks into.
+prompt = executable('penguini-prompt', 'ui/prompt.c',
+  dependencies: gtk, install: true)
+test('prompt-ui', find_program('tests/prompt.sh'), args: [prompt])
 
-test('headless-smoke', find_program('tests/smoke.sh'), args: [penguini])
+# The phantom cursor.
+ghost = executable('penguini-ghost', 'ui/ghost.c',
+  dependencies: gtk, install: true)
+test('ghost-cursor', find_program('tests/ghost.sh'), args: [ghost])

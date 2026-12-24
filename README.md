@@ -1,27 +1,64 @@
 # Penguini
 
-A bare wlroots compositor, the starting point for Penguini. It paints its
-output a solid colour. It has no windows and no input handling yet.
+Type a request in a floating box; Claude Code carries it out on your GNOME
+desktop using the screen, mouse and keyboard.
+
+    scripts/setup.sh    # once: local Python environment (needs uv)
+    scripts/build.sh    # once: builds the box in a container
+    ./penguini
+
+Needs GNOME on Wayland (tried on 22.04) and a signed-in Claude Code.
+Screenshots of your monitors are sent to Claude.
+
+**Stop:** Super+Shift+Escape from anywhere, or the box's Stop button. Closing
+the box also stops it. A request also stops after 80 actions or 10 minutes.
+
+**It acts on your real, logged-in desktop.** It is told to ask before sending,
+deleting, buying or entering passwords. That is an instruction to the model, not
+a lock: text on screen could mislead it. Watch it while it works.
+
+An orange phantom cursor stays on screen while Penguini runs, and glides to each
+spot before the agent clicks, drags or scrolls there. It is only a marker: your
+real pointer still moves too. The arrow itself swallows clicks, so it sits just
+off the point; you cannot click through the arrow.
+
+**Voice:** click Speak, talk, click Done. The words appear in the input; check
+them, then press Send. Speech is transcribed on this machine by faster-whisper
+(`PENGUINI_WHISPER` picks the model, default `small`; `PENGUINI_LANGUAGE`, e.g.
+`en`, skips language detection). Recording stops by itself after a minute.
+
+While it works, the box shows the agent's plan as a checklist, with what it says
+and does streaming underneath.
+
+All requests go to one Claude Code session for as long as `./penguini` runs.
+Set `PENGUINI_MODEL` to choose a model.
+
+## Layout
+
+| Path | Role |
+|---|---|
+| `penguini` | starts the app |
+| `agent/penguini.py` | box to Claude Code, stop shortcut, limits |
+| `agent/driver.py` | the tools the model gets (an MCP server) |
+| `agent/mutter.py` | screen capture and input through GNOME |
+| `agent/voice.py` | microphone and speech to text |
+| `ui/prompt.c` | the floating box |
+| `ui/ghost.c` | the phantom cursor |
+| `docker/`, `scripts/` | setup and container build |
 
 ## Build and test
 
-Needs Docker. Nothing is installed on the host.
-
     scripts/build.sh                 # default target: ubuntu-22.04
 
-The binary is written to `build/<target>/penguini`.
+This needs Docker, installs nothing on the host, and runs the UI tests on a
+virtual display. Binaries are written to `build/<target>/`. To add a target,
+create `docker/<target>.Dockerfile`; the app currently looks for the
+`ubuntu-22.04` build.
 
-## Targets
+`tests/live/` holds checks that use your real desktop. They move the pointer, so
+keep your hands off while they run:
 
-| Target         | wlroots |
-|----------------|---------|
-| `ubuntu-22.04` | 0.15    |
-
-To add one, create `docker/<target>.Dockerfile` with the build dependencies.
-A distribution with a different wlroots release will also need source changes,
-because the wlroots API is not stable between releases.
-
-## Running on the host
-
-The host needs the wlroots runtime library (`libwlroots10` on Ubuntu 22.04).
-Inside a Wayland desktop it opens as a window. Press Ctrl+C to stop it.
+- `desktop.py`: the pointer lands where asked and typing arrives.
+- `clickthrough.py`: clicks arrive with the phantom cursor showing.
+- `fake_box.py`: the whole chain with a real Claude Code session (run it as its
+  docstring says).

@@ -47,7 +47,9 @@ Set `PENGUINI_MODEL` to choose a model.
 
 ## Releases
 
-GitHub Actions builds, tests and install-tests the package on every push. Push a
+`main` only changes through pull requests, and a pull request can merge only once
+its build passes. GitHub Actions builds, tests and install-tests the package on
+every pull request and again after the merge. Push a
 tag to publish a release:
 
     git tag v0.2.0 && git push origin v0.2.0

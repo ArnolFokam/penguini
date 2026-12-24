@@ -3,6 +3,18 @@
 Type a request in a floating box; Claude Code carries it out on your GNOME
 desktop using the screen, mouse and keyboard.
 
+## Install (Ubuntu 22.04, x86-64)
+
+    wget https://github.com/ArnolFokam/penguini/releases/latest/download/penguini_amd64.deb
+    sudo apt install ./penguini_amd64.deb
+
+Then start **Penguini** from the applications menu, or run `penguini`. You also
+need [Claude Code](https://claude.com/claude-code), signed in. The speech model
+is downloaded the first time the app starts. To remove it:
+`sudo apt remove penguini`.
+
+## Run from a checkout
+
     scripts/setup.sh    # once: local Python environment (needs uv)
     scripts/build.sh    # once: builds the box in a container
     ./penguini
@@ -30,8 +42,15 @@ them, then press Send. Speech is transcribed on this machine by faster-whisper
 While it works, the box shows the agent's plan as a checklist, with what it says
 and does streaming underneath.
 
-All requests go to one Claude Code session for as long as `./penguini` runs.
+All requests go to one Claude Code session for as long as the app runs.
 Set `PENGUINI_MODEL` to choose a model.
+
+## Releases
+
+GitHub Actions builds, tests and install-tests the package on every push. Push a
+tag to publish a release:
+
+    git tag v0.2.0 && git push origin v0.2.0
 
 ## Layout
 

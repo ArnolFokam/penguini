@@ -22,6 +22,8 @@ xdotool mousemove 0 0
 xdotool windowmove --sync "$id" 100 100
 geometry
 
+[ -z "${SHOT_START:-}" ] || import -window root "$SHOT_START"
+
 # Drag the header: the box follows and is see-through until release.
 xdotool mousemove $((X + 60)) $((Y + 18)) mousedown 1
 sleep 0.3
@@ -57,8 +59,11 @@ sleep 0.3
 # While busy, typing does nothing and the button asks to stop.
 geometry
 before=$HEIGHT
-printf '%s\n' clear busy 'plan ✓ open the app\n▶ search for it' \
-	'add Looking at ' 'add the screen\n• Click (10, 20)\n' >&3
+printf '%s\n' clear busy 'you open spotify and play focus music' \
+	'plan ✓ open the app\n▶ search for it' 'add I will open **Spot' \
+	'add ify** first.' 'action Looking at the screen' 'action Clicking' \
+	'add \n\n' 'add It is open:\n\n- playlist `Deep Focus`\n- **playing** now' \
+	'note Stopped: by button' >&3
 sleep 0.8
 geometry
 [ "$HEIGHT" -gt "$before" ] || fail "did not grow for the plan"
@@ -70,8 +75,26 @@ xdotool mousemove $((X + WIDTH - 55)) $((Y + HEIGHT - 20)) click 1
 sleep 0.3
 printf 'request open spotify\nrequest play focus\nstop\n' | diff - "$out" ||
 	fail "wrong output"
+# Minimize while busy: a thin bar that can still stop, then restore.
+geometry
+full="$X,$Y ${WIDTH}x$HEIGHT"
+right=$((X + WIDTH))
+xdotool mousemove $((right - 70)) $((Y + 22)) click 1
+sleep 0.5
+geometry
+[ "$HEIGHT" -lt 60 ] || fail "not minimized: ${WIDTH}x$HEIGHT"
+[ "$((X + WIDTH))" = "$right" ] || fail "right edge moved"
+[ -z "${SHOT_MIN:-}" ] || import -window root "$SHOT_MIN"
+xdotool mousemove $((right - 120)) $((Y + 22)) click 1
+sleep 0.3
+[ "$(tail -1 "$out")" = "stop" ] && [ "$(grep -c '^stop$' "$out")" = 2 ] ||
+	fail "no stop when minimized"
 echo idle >&3
 sleep 0.3
+xdotool mousemove $((right - 70)) $((Y + 22)) click 1
+sleep 0.5
+geometry
+[ "$X,$Y ${WIDTH}x$HEIGHT" = "$full" ] || fail "not restored: $X,$Y ${WIDTH}x$HEIGHT"
 
 # Voice: Speak, Done, and the words land in the input, not yet sent.
 echo voice >&3

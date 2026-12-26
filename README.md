@@ -25,6 +25,10 @@ Screenshots of your monitors are sent to Claude.
 **Stop:** Super+Shift+Escape from anywhere, or the box's Stop button. Closing
 the box also stops it. A request also stops after 80 actions or 10 minutes.
 
+**Minimize:** **–** shrinks the box to a thin bar that shows the current step and
+keeps Stop in reach. **□** restores it. If the bar says "Finished", open it: the
+agent may be waiting for your answer.
+
 **It acts on your real, logged-in desktop.** It is told to ask before sending,
 deleting, buying or entering passwords. That is an instruction to the model, not
 a lock: text on screen could mislead it. Watch it while it works.

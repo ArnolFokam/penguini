@@ -11,7 +11,8 @@
  *   voice         voice input is available: show the Speak button
  *   heard <text>  what was said since "mic start" (may be empty)
  * where <text> has newlines and backslashes C-escaped.
- * The Speak button writes "mic start" and "mic stop" lines.
+ * The Speak button writes "mic start" and "mic stop" lines. Minimizing the box
+ * writes "hidden", and bringing it back "shown".
  *
  * It uses the X11 backend (XWayland on a Wayland desktop) because a native
  * Wayland window on GNOME cannot keep itself on top or move itself. */
@@ -22,7 +23,6 @@
 #define DRAG_OPACITY 0.4
 #define MIN_WIDTH 280
 #define MIN_HEIGHT 100
-#define BAR_WIDTH 360 /* when minimized */
 
 struct drag {
 	GtkWindow *window;
@@ -43,39 +43,7 @@ static GtkWidget *input_scroll, *plan_label, *log_scroll, *log_view;
 static gboolean expanded;
 static GtkWidget *mic_button;
 static gboolean recording;
-/* Minimized, only the header shows: what is happening, and Stop. */
-static gboolean minimized;
-static GtkWidget *body, *title_label, *status_label, *header_stop, *minimize_button;
-static int full_width, full_height;
-static char *step; /* the plan's current step, if there is a plan */
-static gboolean finished; /* a request ended while minimized */
-
-static void update_header(void) {
-	/* The minimized bar needs the room for the status. */
-	gtk_label_set_text(GTK_LABEL(title_label),
-		minimized ? "⠿" : "⠿ Penguini");
-	gtk_label_set_text(GTK_LABEL(status_label),
-		!minimized ? "" :
-		busy ? (step ? step : "Working…") :
-		finished ? "Finished: open to read" : "Ready");
-	gtk_widget_set_visible(header_stop, minimized && busy);
-}
-
-/* Resize, keeping the right edge and so the buttons where they are. */
-static void resize_from_right(GtkWindow *window, int width, int height) {
-	int x, y, old_width, old_height;
-	gtk_window_get_position(window, &x, &y);
-	gtk_window_get_size(window, &old_width, &old_height);
-	gtk_window_move(window, MAX(0, x + old_width - width), y);
-	gtk_window_resize(window, width, height);
-}
-
-static void stop_clicked(GtkButton *button, gpointer data) {
-	(void)button;
-	(void)data;
-	puts("stop");
-	fflush(stdout);
-}
+static gboolean hidden;
 
 static void mic_clicked(GtkButton *button, gpointer data) {
 	(void)data;
@@ -118,33 +86,27 @@ static void expand(void) {
 	GtkWindow *window = GTK_WINDOW(gtk_widget_get_toplevel(column));
 	int width, height;
 	gtk_window_get_size(window, &width, &height);
-	if (minimized) {
-		full_height = MAX(full_height, 380);
-	} else {
-		gtk_window_resize(window, width, MAX(height, 380));
-	}
+	gtk_window_resize(window, width, MAX(height, 380));
 }
 
-static void toggle_minimized(GtkButton *button, GtkWindow *window) {
+/* Also called when the dock or a shortcut hides or restores the window. */
+static gboolean state_changed(GtkWidget *window, GdkEventWindowState *event,
+		gpointer data) {
+	(void)data;
+	if (!(event->changed_mask & GDK_WINDOW_STATE_ICONIFIED)) {
+		return FALSE;
+	}
+	hidden = event->new_window_state & GDK_WINDOW_STATE_ICONIFIED;
 	/* The Done button is about to disappear, so finish the recording. */
-	if (recording) {
+	if (hidden && recording) {
 		mic_clicked(GTK_BUTTON(mic_button), NULL);
 	}
-	minimized = !minimized;
-	finished = FALSE;
-	gtk_button_set_label(button, minimized ? "□" : "–");
-	gtk_widget_set_tooltip_text(GTK_WIDGET(button),
-		minimized ? "Restore" : "Minimize");
-	if (minimized) {
-		gtk_window_get_size(window, &full_width, &full_height);
+	if (!hidden) {
+		gtk_window_set_urgency_hint(GTK_WINDOW(window), FALSE);
 	}
-	gtk_widget_set_visible(body, !minimized);
-	update_header();
-	resize_from_right(window, minimized ? BAR_WIDTH : full_width,
-		minimized ? 1 : full_height); /* 1: as low as the header allows */
-	if (!minimized && !busy) {
-		gtk_widget_grab_focus(text_view);
-	}
+	puts(hidden ? "hidden" : "shown");
+	fflush(stdout);
+	return FALSE;
 }
 
 /* The reply being streamed: its Markdown so far, and where it is shown. */
@@ -283,8 +245,11 @@ static void set_busy(gboolean value) {
 	gtk_widget_set_sensitive(text_view, !busy);
 	gtk_button_set_label(GTK_BUTTON(send_button), busy ? "Stop" : "Send");
 	gtk_widget_set_sensitive(mic_button, !busy || recording);
-	finished = minimized && !busy;
-	update_header();
+	/* A request ended out of sight: ask GNOME to say so. */
+	if (hidden && !busy) {
+		gtk_window_set_urgency_hint(
+			GTK_WINDOW(gtk_widget_get_toplevel(text_view)), TRUE);
+	}
 	if (!busy) {
 		gtk_widget_grab_focus(text_view);
 	}
@@ -409,21 +374,12 @@ static gboolean status_received(GIOChannel *channel, GIOCondition condition,
 		g_free(text);
 	} else if (strcmp(line, "clear") == 0) {
 		gtk_widget_hide(plan_label);
-		g_clear_pointer(&step, g_free);
-		update_header();
 		end_reply();
 	} else if (g_str_has_prefix(line, "plan ")) {
 		char *text = g_strcompress(line + 5);
 		expand();
 		gtk_label_set_text(GTK_LABEL(plan_label), text);
 		gtk_widget_show(plan_label);
-		g_clear_pointer(&step, g_free);
-		const char *current = strstr(text, "▶ ");
-		if (current) {
-			current += strlen("▶ ");
-			step = g_strndup(current, strcspn(current, "\n"));
-		}
-		update_header();
 		g_free(text);
 	} else if (g_str_has_prefix(line, "add ")) {
 		char *text = g_strcompress(line + 4);
@@ -488,36 +444,24 @@ int main(int argc, char **argv) {
 
 	/* Header: drag it to move the box. */
 	GtkWidget *header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
-	GtkWidget *title = title_label = gtk_label_new("⠿ Penguini");
+	GtkWidget *title = gtk_label_new("⠿ Penguini");
 	gtk_label_set_xalign(GTK_LABEL(title), 0);
-	status_label = gtk_label_new(NULL);
-	gtk_label_set_xalign(GTK_LABEL(status_label), 0);
-	gtk_label_set_ellipsize(GTK_LABEL(status_label), PANGO_ELLIPSIZE_END);
-	gtk_label_set_max_width_chars(GTK_LABEL(status_label), 1);
-	GtkWidget *names = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
-	gtk_box_pack_start(GTK_BOX(names), title, FALSE, FALSE, 0);
-	gtk_box_pack_start(GTK_BOX(names), status_label, TRUE, TRUE, 0);
-	gtk_box_pack_start(GTK_BOX(header), drag_handle(names, &move_drag),
+	gtk_box_pack_start(GTK_BOX(header), drag_handle(title, &move_drag),
 		TRUE, TRUE, 0);
 	GtkWidget *close = gtk_button_new_with_label("×");
 	gtk_button_set_relief(GTK_BUTTON(close), GTK_RELIEF_NONE);
 	g_signal_connect_swapped(close, "clicked",
 		G_CALLBACK(gtk_widget_destroy), window);
 	gtk_box_pack_end(GTK_BOX(header), close, FALSE, FALSE, 0);
-	minimize_button = gtk_button_new_with_label("–");
-	gtk_button_set_relief(GTK_BUTTON(minimize_button), GTK_RELIEF_NONE);
-	gtk_widget_set_tooltip_text(minimize_button, "Minimize");
-	g_signal_connect(minimize_button, "clicked",
-		G_CALLBACK(toggle_minimized), window);
-	gtk_box_pack_end(GTK_BOX(header), minimize_button, FALSE, FALSE, 0);
-	header_stop = gtk_button_new_with_label("Stop");
-	gtk_widget_set_no_show_all(header_stop, TRUE);
-	g_signal_connect(header_stop, "clicked", G_CALLBACK(stop_clicked), NULL);
-	gtk_box_pack_end(GTK_BOX(header), header_stop, FALSE, FALSE, 0);
+	GtkWidget *minimize = gtk_button_new_with_label("–");
+	gtk_button_set_relief(GTK_BUTTON(minimize), GTK_RELIEF_NONE);
+	gtk_widget_set_tooltip_text(minimize, "Minimize");
+	g_signal_connect_swapped(minimize, "clicked",
+		G_CALLBACK(gtk_window_iconify), window);
+	gtk_box_pack_end(GTK_BOX(header), minimize, FALSE, FALSE, 0);
+	g_signal_connect(window, "window-state-event",
+		G_CALLBACK(state_changed), NULL);
 	gtk_box_pack_start(GTK_BOX(column), header, FALSE, FALSE, 0);
-
-	body = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
-	gtk_box_pack_start(GTK_BOX(column), body, TRUE, TRUE, 0);
 
 	GtkWidget *view = gtk_text_view_new();
 	gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(view), GTK_WRAP_WORD_CHAR);
@@ -526,7 +470,7 @@ int main(int argc, char **argv) {
 	gtk_scrolled_window_set_shadow_type(GTK_SCROLLED_WINDOW(scroll),
 		GTK_SHADOW_IN);
 	gtk_container_add(GTK_CONTAINER(scroll), view);
-	gtk_box_pack_start(GTK_BOX(body), scroll, TRUE, TRUE, 0);
+	gtk_box_pack_start(GTK_BOX(column), scroll, TRUE, TRUE, 0);
 
 	text_view = view;
 	input_scroll = scroll;
@@ -538,8 +482,8 @@ int main(int argc, char **argv) {
 	gtk_label_set_line_wrap_mode(GTK_LABEL(plan_label), PANGO_WRAP_WORD_CHAR);
 	gtk_label_set_max_width_chars(GTK_LABEL(plan_label), 30);
 	gtk_widget_set_no_show_all(plan_label, TRUE);
-	gtk_box_pack_start(GTK_BOX(body), plan_label, FALSE, FALSE, 0);
-	gtk_box_reorder_child(GTK_BOX(body), plan_label, 0);
+	gtk_box_pack_start(GTK_BOX(column), plan_label, FALSE, FALSE, 0);
+	gtk_box_reorder_child(GTK_BOX(column), plan_label, 1);
 
 	log_view = gtk_text_view_new();
 	gtk_text_view_set_editable(GTK_TEXT_VIEW(log_view), FALSE);
@@ -553,8 +497,8 @@ int main(int argc, char **argv) {
 		GTK_SHADOW_IN);
 	gtk_container_add(GTK_CONTAINER(log_scroll), log_view);
 	gtk_widget_set_no_show_all(log_scroll, TRUE);
-	gtk_box_pack_start(GTK_BOX(body), log_scroll, TRUE, TRUE, 0);
-	gtk_box_reorder_child(GTK_BOX(body), log_scroll, 1);
+	gtk_box_pack_start(GTK_BOX(column), log_scroll, TRUE, TRUE, 0);
+	gtk_box_reorder_child(GTK_BOX(column), log_scroll, 2);
 
 	/* Footer: Send, then the resize grip in the corner. */
 	GtkWidget *footer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
@@ -568,7 +512,7 @@ int main(int argc, char **argv) {
 	gtk_widget_set_no_show_all(mic_button, TRUE);
 	g_signal_connect(mic_button, "clicked", G_CALLBACK(mic_clicked), NULL);
 	gtk_box_pack_start(GTK_BOX(footer), mic_button, FALSE, FALSE, 0);
-	gtk_box_pack_start(GTK_BOX(body), footer, FALSE, FALSE, 0);
+	gtk_box_pack_start(GTK_BOX(column), footer, FALSE, FALSE, 0);
 
 	gtk_widget_show_all(window);
 	gtk_widget_grab_focus(view);

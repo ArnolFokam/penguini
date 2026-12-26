@@ -5,3 +5,4 @@ Comment=Let Claude work your desktop
 Exec=penguini
 Icon=utilities-terminal
 Categories=Utility;
+StartupWMClass=Penguini-prompt

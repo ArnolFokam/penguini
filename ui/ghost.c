@@ -5,8 +5,8 @@
  * meant for a native Wayland window under it, whatever its input shape. So it
  * sits just below and right of the point, never on it.
  *
- * It starts in the middle of the primary monitor and stays on screen. It reads
- * "<x> <y>" lines (X screen pixels) from stdin, glides there, and exits when
+ * It starts in the middle of the primary monitor. It reads lines from stdin:
+ * "<x> <y>" (X screen pixels) to glide there, "hide" and "show". It exits when
  * stdin closes. */
 #include <gtk/gtk.h>
 #include <stdio.h>
@@ -20,6 +20,7 @@ static GtkWidget *window;
 static double from_x, from_y, to_x, to_y, at_x, at_y;
 static gint64 glide_start;
 static guint glide_timer;
+static gboolean hidden;
 
 static gboolean draw(GtkWidget *widget, cairo_t *cr, gpointer data) {
 	(void)widget;
@@ -81,7 +82,9 @@ static void go_to(double x, double y) {
 		at_y = y;
 		place();
 	}
-	gtk_widget_show(window);
+	if (!hidden) {
+		gtk_widget_show(window);
+	}
 }
 
 static gboolean input(GIOChannel *channel, GIOCondition condition,
@@ -97,6 +100,13 @@ static gboolean input(GIOChannel *channel, GIOCondition condition,
 	double x, y;
 	if (sscanf(line, "%lf %lf", &x, &y) == 2) {
 		go_to(x, y);
+	} else if (g_str_has_prefix(line, "hide")) {
+		hidden = TRUE;
+		gtk_widget_hide(window);
+	} else if (g_str_has_prefix(line, "show")) {
+		hidden = FALSE;
+		gtk_widget_show(window);
+		place();
 	}
 	g_free(line);
 	return G_SOURCE_CONTINUE;

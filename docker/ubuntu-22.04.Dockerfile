@@ -4,6 +4,6 @@ FROM ubuntu:22.04
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         build-essential meson ninja-build pkg-config libgtk-3-dev \
-        xvfb xauth xdotool x11-utils \
+        xvfb xauth xdotool x11-utils openbox \
         python3-venv ca-certificates \
     && rm -rf /var/lib/apt/lists/*

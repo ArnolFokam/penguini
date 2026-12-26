@@ -24,4 +24,13 @@ eval "$(xdotool getwindowgeometry --shell "$id")"
 xdotool mousemove 600 500
 eval "$(xdotool getmouselocation --shell)"
 [ "$WINDOW" != "$id" ] || fail "the ghost covers the point"
+# Hidden, it stays away even when moved; shown, it is where it was sent.
+echo hide >&3
+echo "200 100" >&3
+sleep 1
+! xdotool search --onlyvisible --name '^Penguini ghost$' >/dev/null || fail "not hidden"
+echo show >&3
+sleep 1
+eval "$(xdotool getwindowgeometry --shell "$id")"
+[ "$X,$Y" = "202,102" ] || fail "shown at $X,$Y, expected 202,102"
 echo "PASS"

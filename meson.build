@@ -17,3 +17,6 @@ test('ghost-cursor', find_program('tests/ghost.sh'), args: [ghost])
 
 # Loop mode, with a stand-in for Claude Code.
 test('loop-mode', find_program('tests/loop.py'))
+
+# The driver's paste and clipboard tools, with a stand-in desktop.
+test('clipboard-tools', find_program('tests/paste.py'))

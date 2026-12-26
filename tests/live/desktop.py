@@ -36,11 +36,28 @@ def desktop_scale():
     return 1
 
 
+def run(*command):
+    return subprocess.run(command, capture_output=True, text=True).stdout
+
+
+def ghost_window(pid):
+    """This test's ghost, not that of a Penguini that is also running."""
+    for line in run("xwininfo", "-root", "-tree").splitlines():
+        if '"Penguini ghost"' in line:
+            window = line.split()[0]
+            if run("xprop", "-id", window, "_NET_WM_PID").split()[-1] == str(pid):
+                return run("xwininfo", "-id", window)
+    return ""
+
+
 for index, monitor in enumerate(desktop.monitors):
     width, height, data = desktop.frame(index)
     print(f"monitor {index} {monitor['name']}: {width}x{height}, "
           f"{'picture ok' if any(data) else 'BLACK picture'}")
 
+    # Hide the other windows (Super+D), so the test window cannot open behind.
+    desktop.chord("super+d")
+    time.sleep(1)
     child = subprocess.Popen(
         [sys.executable, str(HERE / "window.py"), str(width), str(height)],
         stdout=subprocess.PIPE, text=True, env={**os.environ, "GDK_BACKEND": "x11"})
@@ -78,8 +95,7 @@ for index, monitor in enumerate(desktop.monitors):
         ghost.stdin.write(f"{spot[0]} {spot[1]}\n")
         ghost.stdin.flush()
         collect(0.8)
-        info = subprocess.run(["xwininfo", "-name", "Penguini ghost"],
-                              capture_output=True, text=True).stdout
+        info = ghost_window(ghost.pid)
         shown = [int(line.split()[-1]) for line in info.splitlines()
                  if "Absolute upper-left" in line]
         scale = desktop_scale()
@@ -106,6 +122,8 @@ for index, monitor in enumerate(desktop.monitors):
     finally:
         child.kill()
         child.wait()
+        time.sleep(0.5)
+        desktop.chord("super+d")  # bring the windows back
         time.sleep(0.5)
 
 ghost.stdin.close()

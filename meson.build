@@ -14,3 +14,6 @@ test('prompt-ui', find_program('tests/prompt.sh'), args: [prompt])
 ghost = executable('penguini-ghost', 'ui/ghost.c',
   dependencies: gtk, install: true)
 test('ghost-cursor', find_program('tests/ghost.sh'), args: [ghost])
+
+# Loop mode, with a stand-in for Claude Code.
+test('loop-mode', find_program('tests/loop.py'))

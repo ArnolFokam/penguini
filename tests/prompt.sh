@@ -78,6 +78,15 @@ printf 'request open spotify\nrequest play focus\nstop\n' | diff - "$out" ||
 echo idle >&3
 sleep 0.3
 
+# The Loop box says when it is turned on and off, and leaves typing alone.
+geometry
+xdotool mousemove $((X + 35)) $((Y + HEIGHT - 20)) click 1
+sleep 0.3
+[ "$(tail -1 "$out")" = "loop on" ] || fail "loop not on"
+xdotool mousemove $((X + 35)) $((Y + HEIGHT - 20)) click 1
+sleep 0.3
+[ "$(tail -1 "$out")" = "loop off" ] || fail "loop not off"
+
 # Voice: Speak, Done, and the words land in the input, not yet sent.
 echo voice >&3
 sleep 0.3

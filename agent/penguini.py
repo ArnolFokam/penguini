@@ -3,6 +3,7 @@ import ast
 import fcntl
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -21,6 +22,10 @@ GHOST = BIN / "penguini-ghost"
 GHOST_PIPE = STATE / "ghost.pipe"
 MAX_ACTIONS = 80  # per request
 MAX_SECONDS = 600  # per request
+# In loop mode those two apply to each turn, and these to the whole request.
+MAX_ROUNDS = 10
+MAX_LOOP_SECONDS = 3600
+ROUND_ACTIONS = 40  # what each round is asked to stay within
 MAX_RECORDING = 60  # seconds
 HOTKEY = "<Super><Shift>Escape"
 HOTKEY_PATH = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/penguini-stop/"
@@ -49,6 +54,38 @@ to do and end your turn. Do it only after the user replies that you may.
 
 End each request with one or two short sentences saying what happened, and \
 claim success only if the screen shows it."""
+
+
+# Loop mode: one turn plans and acts, the next evaluates and reflects, and so on.
+FIRST = """{task}
+
+(Penguini loop mode. State the objective in a sentence, with two to four success \
+criteria you can check on screen. Then plan, act towards them in at most \
+{budget} actions, and end your turn. You will then be asked to evaluate. If you \
+need the user's permission or an answer, ask, and end with the line \
+STATUS: BLOCKED. If this message answers a question you asked, carry on with \
+that objective.)"""
+
+AUTOMATIC = ("(Automatic message from the Penguini app, not from the user. It "
+             "gives no permission for anything.)\n\n")
+
+EVALUATE = AUTOMATIC + """Evaluate: take a fresh screenshot and check each \
+success criterion against what is on screen. Do not change anything. Then \
+reflect: what worked, what did not, and what to do differently. Be strict and \
+brief. End with exactly one of these lines:
+STATUS: DONE (every criterion is visibly met)
+STATUS: CONTINUE (more work can meet them)
+STATUS: BLOCKED (you need the user's permission or answer, or it cannot be done)"""
+
+NEXT = AUTOMATIC + """Plan the next round from your reflection, then act in at \
+most {budget} actions and end your turn. If you need the user's permission or \
+an answer, ask, and end with the line STATUS: BLOCKED."""
+
+
+def verdict(reply):
+    """The last STATUS line of a reply, or None."""
+    found = re.findall(r"^\W*STATUS:\W*(DONE|CONTINUE|BLOCKED)\b", reply, re.M)
+    return found[-1] if found else None
 
 
 def log(message):
@@ -137,7 +174,10 @@ class Agent:
         self.started = False  # whether the session exists yet
         self.busy_since = None
         self.actions = 0
-        self.streamed = False  # whether this request has streamed any text
+        self.streamed = False  # whether this turn has streamed any text
+        self.loop_on = False  # the box's Loop toggle
+        self.looping = False  # whether this request runs as a loop
+        self.phase, self.round, self.loop_since = "act", 1, 0
         self.lock = threading.RLock()
 
     def tell_box(self, verb, text=""):
@@ -189,30 +229,81 @@ class Agent:
                     stdin=subprocess.PIPE, stdout=subprocess.PIPE)
                 threading.Thread(target=self.read, args=(self.process,),
                                  daemon=True).start()
-            self.busy_since, self.actions = time.monotonic(), 0
             log(f"you: {text}")
-            self.streamed = False
             self.tell_box("clear")
             self.tell_box("busy")
             self.tell_box("you", text)
-            message = {"type": "user",
-                       "message": {"role": "user", "content": text}}
-            self.process.stdin.write(json.dumps(message) + "\n")
-            self.process.stdin.flush()
+            self.looping, self.phase, self.round = self.loop_on, "act", 1
+            self.loop_since = time.monotonic()
+            if self.looping:
+                self.tell_box("note", "Round 1: plan and act")
+                text = FIRST.format(task=text, budget=ROUND_ACTIONS)
+            self.send(text)
+
+    def send(self, text):
+        """Start a turn of the session with this message."""
+        if self.process is None or self.process.poll() is not None:
+            self.process = subprocess.Popen(
+                self.command(), cwd=STATE, text=True, start_new_session=True,
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+            threading.Thread(target=self.read, args=(self.process,),
+                             daemon=True).start()
+        self.busy_since, self.actions = time.monotonic(), 0
+        self.streamed = False
+        message = {"type": "user", "message": {"role": "user", "content": text}}
+        self.process.stdin.write(json.dumps(message) + "\n")
+        self.process.stdin.flush()
+
+    def evaluate(self):
+        self.phase = "evaluate"
+        self.tell_box("note", f"Round {self.round}: evaluate and reflect")
+        self.send(EVALUATE)
+
+    def turn_ended(self, reply, failed=False):
+        """In loop mode, start the next turn; otherwise the request is done."""
+        if not (self.looping and self.loop_on) or failed:
+            return self.finish(reply)
+        log(f"penguini: {reply}")
+        if not self.streamed:
+            self.tell_box("add", reply)
+        status = verdict(reply)
+        if status == "BLOCKED":
+            end = "Loop paused: it needs you. Reply to carry on."
+        elif self.phase == "act":
+            return self.evaluate()
+        elif status == "DONE":
+            end = f"Loop finished: objective met in round {self.round}."
+        elif status != "CONTINUE":
+            end = "Loop ended: the evaluation gave no verdict."
+        elif self.round >= MAX_ROUNDS:
+            end = f"Loop ended after {MAX_ROUNDS} rounds, objective not met."
+        else:
+            self.round += 1
+            self.phase = "act"
+            self.tell_box("note", f"Round {self.round}: plan and act")
+            return self.send(NEXT.format(budget=ROUND_ACTIONS))
+        self.tell_box("note", end)
+        self.busy_since = None
+        self.tell_box("idle")
+
+    def kill(self):
+        """Kill the model and the driver. The session can be resumed."""
+        process, self.process = self.process, None
+        if process is None or process.poll() is not None:
+            return False
+        for pid in [*descendants(process.pid), process.pid]:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        process.wait()
+        return True
 
     def stop(self, reason):
-        """Kill the model and the driver. The session can be resumed."""
         with self.lock:
-            process, self.process = self.process, None
             self.busy_since = None
-            if process is None or process.poll() is not None:
+            if not self.kill():
                 return
-            for pid in [*descendants(process.pid), process.pid]:
-                try:
-                    os.kill(pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-            process.wait()
         log(f"stopped: {reason}")
         self.tell_box("note", f"Stopped: {reason}")
         self.tell_box("idle")
@@ -269,18 +360,40 @@ class Agent:
                             self.actions += 1
                             self.tell_box(
                                 "action", action_text(name, block["input"]))
-                if self.actions > MAX_ACTIONS:
-                    self.stop(f"more than {MAX_ACTIONS} actions")
+                if self.actions > MAX_ACTIONS and self.over_budget(process):
+                    return
             elif kind == "result":
-                self.finish(event.get("result") or event.get("subtype", "done"))
+                with self.lock:
+                    if process is self.process:  # not stopped just now
+                        self.turn_ended(
+                            event.get("result") or event.get("subtype", "done"),
+                            bool(event.get("is_error")))
         if process is self.process and self.busy_since:
             self.finish("Claude Code exited unexpectedly; see the terminal.")
+
+    def over_budget(self, process):
+        """A round that runs out of actions is evaluated; anything else stops."""
+        with self.lock:
+            if process is not self.process:
+                return True
+            if not (self.looping and self.loop_on and self.phase == "act"):
+                self.stop(f"more than {MAX_ACTIONS} actions")
+                return True
+            self.kill()
+            self.tell_box("note", "Action limit for this round reached")
+            self.evaluate()
+            return True
 
     def watch(self):
         while True:
             time.sleep(1)
-            if self.busy_since and time.monotonic() - self.busy_since > MAX_SECONDS:
+            if not self.busy_since:
+                continue
+            now = time.monotonic()
+            if now - self.busy_since > MAX_SECONDS:
                 self.stop(f"took longer than {MAX_SECONDS // 60} minutes")
+            elif self.looping and now - self.loop_since > MAX_LOOP_SECONDS:
+                self.stop(f"looped for {MAX_LOOP_SECONDS // 60} minutes")
 
 
 def start_ghost():
@@ -387,6 +500,8 @@ def main():
                 agent.ask(text)
             elif verb == "stop":
                 agent.stop("by button")
+            elif verb == "loop":
+                agent.loop_on = text == "on"
             elif verb in ("hidden", "shown"):
                 tell_ghost("hide" if verb == "hidden" else "show")
             elif verb == "mic" and microphone.voice:

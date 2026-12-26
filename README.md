@@ -23,12 +23,18 @@ Needs GNOME on Wayland (tried on 22.04) and a signed-in Claude Code.
 Screenshots of your monitors are sent to Claude.
 
 **Stop:** Super+Shift+Escape from anywhere, or the box's Stop button. Closing
-the box also stops it. A request also stops after 80 actions or 10 minutes.
+the box also stops it. A request also stops after 80 actions or 10 minutes (in
+loop mode each turn has these limits).
 
 **Minimize:** **–** hides Penguini from every screen, phantom cursor included.
 Click its icon in the dock to bring it back. The agent keeps working while it is
 hidden, and Super+Shift+Escape still stops it. When a request ends, check it: the
 agent may be waiting for your answer.
+
+**Loop mode:** tick **Loop** before sending. The agent sets an objective with
+success criteria, then repeats: plan and act, then evaluate and reflect, until
+the criteria are met. It pauses when it needs your answer. It gives up after 10
+rounds or an hour. Unticking Loop lets the current turn finish and ends there.
 
 **It acts on your real, logged-in desktop.** It is told to ask before sending,
 deleting, buying or entering passwords. That is an instruction to the model, not

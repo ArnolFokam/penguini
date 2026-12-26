@@ -12,7 +12,8 @@
  *   heard <text>  what was said since "mic start" (may be empty)
  * where <text> has newlines and backslashes C-escaped.
  * The Speak button writes "mic start" and "mic stop" lines. Minimizing the box
- * writes "hidden", and bringing it back "shown".
+ * writes "hidden", and bringing it back "shown". The Loop box writes "loop on" and
+ * "loop off".
  *
  * It uses the X11 backend (XWayland on a Wayland desktop) because a native
  * Wayland window on GNOME cannot keep itself on top or move itself. */
@@ -41,9 +42,18 @@ static gboolean busy;
 static GtkWidget *text_view, *send_button;
 static GtkWidget *input_scroll, *plan_label, *log_scroll, *log_view;
 static gboolean expanded;
-static GtkWidget *mic_button;
+static GtkWidget *mic_button, *loop_check;
 static gboolean recording;
 static gboolean hidden;
+
+static void loop_toggled(GtkToggleButton *check, gpointer data) {
+	(void)data;
+	gboolean on = gtk_toggle_button_get_active(check);
+	puts(on ? "loop on" : "loop off");
+	fflush(stdout);
+	/* While busy it can only be turned off, so the agent cannot turn it on. */
+	gtk_widget_set_sensitive(GTK_WIDGET(check), on || !busy);
+}
 
 static void mic_clicked(GtkButton *button, gpointer data) {
 	(void)data;
@@ -245,6 +255,8 @@ static void set_busy(gboolean value) {
 	gtk_widget_set_sensitive(text_view, !busy);
 	gtk_button_set_label(GTK_BUTTON(send_button), busy ? "Stop" : "Send");
 	gtk_widget_set_sensitive(mic_button, !busy || recording);
+	gtk_widget_set_sensitive(loop_check, !busy ||
+		gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(loop_check)));
 	/* A request ended out of sight: ask GNOME to say so. */
 	if (hidden && !busy) {
 		gtk_window_set_urgency_hint(
@@ -512,6 +524,12 @@ int main(int argc, char **argv) {
 	gtk_widget_set_no_show_all(mic_button, TRUE);
 	g_signal_connect(mic_button, "clicked", G_CALLBACK(mic_clicked), NULL);
 	gtk_box_pack_start(GTK_BOX(footer), mic_button, FALSE, FALSE, 0);
+	loop_check = gtk_check_button_new_with_label("Loop");
+	gtk_widget_set_focus_on_click(loop_check, FALSE);
+	gtk_widget_set_tooltip_text(loop_check,
+		"Keep working, checking the result, until the task is done");
+	g_signal_connect(loop_check, "toggled", G_CALLBACK(loop_toggled), NULL);
+	gtk_box_pack_start(GTK_BOX(footer), loop_check, FALSE, FALSE, 0);
 	gtk_box_pack_start(GTK_BOX(column), footer, FALSE, FALSE, 0);
 
 	gtk_widget_show_all(window);

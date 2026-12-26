@@ -25,8 +25,9 @@ Screenshots of your monitors are sent to Claude.
 **Stop:** Super+Shift+Escape from anywhere, or the box's Stop button. Closing
 the box also stops it. A request also stops after 80 actions or 10 minutes.
 
-**Minimize:** **–** shrinks the box to a thin bar that shows the current step and
-keeps Stop in reach. **□** restores it. If the bar says "Finished", open it: the
+**Minimize:** **–** hides Penguini from every screen, phantom cursor included.
+Click its icon in the dock to bring it back. The agent keeps working while it is
+hidden, and Super+Shift+Escape still stops it. When a request ends, check it: the
 agent may be waiting for your answer.
 
 **It acts on your real, logged-in desktop.** It is told to ask before sending,

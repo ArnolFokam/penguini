@@ -75,26 +75,8 @@ xdotool mousemove $((X + WIDTH - 55)) $((Y + HEIGHT - 20)) click 1
 sleep 0.3
 printf 'request open spotify\nrequest play focus\nstop\n' | diff - "$out" ||
 	fail "wrong output"
-# Minimize while busy: a thin bar that can still stop, then restore.
-geometry
-full="$X,$Y ${WIDTH}x$HEIGHT"
-right=$((X + WIDTH))
-xdotool mousemove $((right - 70)) $((Y + 22)) click 1
-sleep 0.5
-geometry
-[ "$HEIGHT" -lt 60 ] || fail "not minimized: ${WIDTH}x$HEIGHT"
-[ "$((X + WIDTH))" = "$right" ] || fail "right edge moved"
-[ -z "${SHOT_MIN:-}" ] || import -window root "$SHOT_MIN"
-xdotool mousemove $((right - 120)) $((Y + 22)) click 1
-sleep 0.3
-[ "$(tail -1 "$out")" = "stop" ] && [ "$(grep -c '^stop$' "$out")" = 2 ] ||
-	fail "no stop when minimized"
 echo idle >&3
 sleep 0.3
-xdotool mousemove $((right - 70)) $((Y + 22)) click 1
-sleep 0.5
-geometry
-[ "$X,$Y ${WIDTH}x$HEIGHT" = "$full" ] || fail "not restored: $X,$Y ${WIDTH}x$HEIGHT"
 
 # Voice: Speak, Done, and the words land in the input, not yet sent.
 echo voice >&3
@@ -116,4 +98,18 @@ xdotool type 'again'
 xdotool key Return
 sleep 0.3
 [ "$(tail -1 "$out")" = "request again" ] || fail "not ready after idle"
+# Minimize, with a window manager to do it: the box leaves the screen.
+openbox >/dev/null 2>&1 &
+wm=$!
+sleep 1
+geometry
+xdotool mousemove $((X + WIDTH - 70)) $((Y + 22)) click 1
+sleep 0.5
+! xdotool search --onlyvisible --name '^Penguini$' >/dev/null || fail "still shown"
+[ "$(tail -1 "$out")" = "hidden" ] || fail "did not say hidden"
+xdotool windowactivate "$id"
+sleep 0.5
+xdotool search --onlyvisible --name '^Penguini$' >/dev/null || fail "not restored"
+[ "$(tail -1 "$out")" = "shown" ] || fail "did not say shown"
+kill $wm
 echo "PASS"

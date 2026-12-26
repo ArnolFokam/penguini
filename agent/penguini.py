@@ -296,6 +296,18 @@ def start_ghost():
         os.close(pipe)
 
 
+def tell_ghost(command):
+    """Hide or show the phantom cursor along with the box."""
+    try:
+        pipe = os.open(GHOST_PIPE, os.O_WRONLY | os.O_NONBLOCK)
+        try:
+            os.write(pipe, f"{command}\n".encode())
+        finally:
+            os.close(pipe)
+    except OSError as error:
+        log(f"phantom cursor: {error}")
+
+
 class Microphone:
     """The box's Speak button. Without faster-whisper there is no button."""
 
@@ -375,6 +387,8 @@ def main():
                 agent.ask(text)
             elif verb == "stop":
                 agent.stop("by button")
+            elif verb in ("hidden", "shown"):
+                tell_ghost("hide" if verb == "hidden" else "show")
             elif verb == "mic" and microphone.voice:
                 microphone.start() if text == "start" else microphone.stop()
     finally:

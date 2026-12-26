@@ -3,6 +3,8 @@
 All coordinates here are native pixels of one monitor. This is the only file
 that knows about GNOME, so another backend can replace it.
 """
+import os
+import select
 import threading
 import time
 
@@ -13,6 +15,8 @@ from gi.repository import Gio, GLib, Gst  # noqa: E402
 
 RD = "org.gnome.Mutter.RemoteDesktop"
 SC = "org.gnome.Mutter.ScreenCast"
+# What apps ask for when they paste plain text, best first.
+TEXT_TYPES = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"]
 BUTTONS = {"left": 0x110, "right": 0x111, "middle": 0x112}
 KEYSYMS = {
     "enter": 0xFF0D, "return": 0xFF0D, "tab": 0xFF09, "escape": 0xFF1B,
@@ -73,6 +77,16 @@ class Desktop:
         self._bus.signal_subscribe(
             RD, RD + ".Session", "Closed", session, None,
             Gio.DBusSignalFlags.NONE, lambda *_: on_closed())
+        self._offers = {}  # what we put on the clipboard: type -> bytes
+        self._offered_types = []  # what the clipboard's owner offers
+        self.fetched = threading.Event()  # an app has taken what we offer
+        self._owns_clipboard = threading.Event()
+        self._clipboard_on = False
+        for signal, handler in (("SelectionOwnerChanged", self._owner_changed),
+                                ("SelectionTransfer", self._transfer)):
+            self._bus.signal_subscribe(
+                RD, RD + ".Session", signal, session, None,
+                Gio.DBusSignalFlags.NONE, handler)
         threading.Thread(target=self._loop.run, daemon=True).start()
         self._call(RD, session, RD + ".Session", "Start")
 
@@ -160,6 +174,103 @@ class Desktop:
         finally:
             for sym in reversed(pressed):
                 self.key(sym, False)
+
+    # The clipboard goes through the session too: unlike wl-copy on GNOME, it
+    # needs no window of its own, so keyboard focus stays where it is.
+
+    def _enable_clipboard(self):
+        if not self._clipboard_on:
+            self._notify("EnableClipboard", "(a{sv})", {})
+            self._clipboard_on = True
+            time.sleep(0.2)  # to hear who owns it now
+
+    def _owner_changed(self, _c, _s, _path, _i, _n, args):
+        owner = args.unpack()[0]
+        if "mime-types" in owner:
+            self._offered_types = list(owner["mime-types"][0])
+        if owner.get("session-is-owner"):
+            self._owns_clipboard.set()
+        else:
+            self._owns_clipboard.clear()
+
+    def _fd(self, method, args):
+        """Call a session method that hands back a file descriptor."""
+        result, fds = self._bus.call_with_unix_fd_list_sync(
+            RD, self._session, RD + ".Session", method, args, None,
+            Gio.DBusCallFlags.NONE, 5000, None, None)
+        fd = fds.get(result.unpack()[0])
+        os.set_blocking(fd, True)
+        return fd
+
+    def _transfer(self, _c, _s, _path, _i, _n, args):
+        """An app is pasting: hand it the text."""
+        mime, serial = args.unpack()
+        ok = False
+        try:
+            fd = self._fd("SelectionWrite", GLib.Variant("(u)", (serial,)))
+            with os.fdopen(fd, "wb") as out:
+                out.write(self._offers[mime])
+            ok = True
+            self.fetched.set()
+        finally:
+            self._notify("SelectionWriteDone", "(ub)", serial, ok)
+
+    def set_clipboard(self, text):
+        self.offer({mime: text.encode() for mime in TEXT_TYPES})
+
+    def offer(self, offers):
+        """Put content on the clipboard, given as type -> bytes."""
+        self._enable_clipboard()
+        self._offers = offers
+        self._notify("SetSelection", "(a{sv})",
+                     {"mime-types": GLib.Variant("as", list(offers))})
+        if not self._owns_clipboard.wait(2):
+            raise RuntimeError("GNOME did not give us the clipboard")
+
+    def save_clipboard(self, limit=50_000_000):
+        """Everything on the clipboard (text, images, ...), to offer again."""
+        self._enable_clipboard()
+        if self._owns_clipboard.is_set():
+            return dict(self._offers)
+        saved, size = {}, 0
+        for mime in self._offered_types:
+            data = self._read(mime, limit - size)
+            if data is not None:
+                saved[mime] = data
+                size += len(data)
+        # GNOME cannot be made empty again, so empty text stands in for that.
+        return saved or {mime: b"" for mime in TEXT_TYPES}
+
+    def get_clipboard(self, limit=1_000_000):
+        """The clipboard's text, or "" if it holds none."""
+        self._enable_clipboard()
+        owned = self._owns_clipboard.is_set()
+        for mime in TEXT_TYPES:
+            data = self._offers.get(mime) if owned else self._read(mime, limit)
+            if data:
+                return data.decode(errors="replace")
+        return ""
+
+    def _read(self, mime, limit):
+        """Another owner's content of one type; None if it has none."""
+        try:
+            fd = self._fd("SelectionRead", GLib.Variant("(s)", (mime,)))
+        except GLib.Error:
+            return None  # not offered in this form
+        data, deadline = b"", time.monotonic() + 5
+        try:
+            while True:
+                wait = max(0, deadline - time.monotonic())
+                if not select.select([fd], [], [], wait)[0]:
+                    raise RuntimeError("the clipboard's owner did not answer")
+                chunk = os.read(fd, 65536)
+                if not chunk:
+                    return data
+                data += chunk
+                if len(data) > limit:
+                    return None  # too big to hold: leave it out, not cut off
+        finally:
+            os.close(fd)
 
     def type(self, text):
         for char in text:

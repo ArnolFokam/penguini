@@ -1,6 +1,8 @@
 """MCP server that lets the model see and control the desktop."""
 import io
 import os
+import shutil
+import subprocess
 import time
 
 from mcp.server.fastmcp import FastMCP, Image
@@ -9,6 +11,9 @@ from PIL import Image as Picture
 from mutter import Desktop
 
 LONG_EDGE = 1280  # screenshots are shrunk to this; keeps clicks and cost sane
+
+PASTE_OVER = 200  # characters; longer text is pasted rather than typed
+CLIPBOARD_LIMIT = 50_000  # characters returned by read_clipboard
 
 server = FastMCP("penguini")
 # If GNOME ends the sharing session (its top-bar indicator), stop at once.
@@ -57,6 +62,82 @@ def native(monitor, x, y):
     if not (0 <= x < shot.width / factor and 0 <= y < shot.height / factor):
         raise ValueError(f"({x}, {y}) is outside the screenshot")
     return x * factor, y * factor
+
+
+# Fallback if GNOME's clipboard interface fails. Not wl-clipboard: on GNOME,
+# wl-copy and wl-paste take keyboard focus and do not give it back.
+XCLIP = ["xclip", "-selection", "clipboard"]
+
+
+def copy(text):
+    """Put text on the clipboard. True if it took xclip."""
+    try:
+        desktop.set_clipboard(text)
+        return False
+    except Exception:
+        if not shutil.which("xclip"):
+            raise
+    # No captured output: xclip stays running to serve the clipboard.
+    subprocess.run(XCLIP, input=text.encode(), check=True, timeout=5,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return True
+
+
+def clipboard_text():
+    try:
+        text = desktop.get_clipboard()
+    except Exception:
+        if not shutil.which("xclip"):
+            raise
+        out = subprocess.run([*XCLIP, "-o"], capture_output=True, timeout=5)
+        text = out.stdout.decode(errors="replace")
+    # Native Wayland GTK apps hand over plain text with CRLF line endings.
+    return text.replace("\r\n", "\n")
+
+
+def keep_clipboard():
+    """A function that puts back what is on the clipboard now."""
+    try:
+        saved = desktop.save_clipboard()
+        return lambda: desktop.offer(saved)
+    except Exception:
+        try:
+            text = clipboard_text()  # xclip only carries text here
+        except Exception:
+            return lambda: None
+        return (lambda: copy(text)) if text else lambda: None
+
+
+class NoClipboard(Exception):
+    """Nothing was pasted: the text could not be put on the clipboard."""
+
+
+def paste_text(text, terminal, keys=""):
+    """Paste through the clipboard, then put back what was there."""
+    restore = keep_clipboard()
+    try:
+        by_xclip = copy(text)
+    except Exception as error:
+        raise NoClipboard(str(error)) from error
+    time.sleep(0.3)  # GNOME takes its own copy first; do not count that
+    desktop.fetched.clear()
+    try:
+        desktop.chord(keys or ("ctrl+shift+v" if terminal else "ctrl+v"))
+    except Exception:
+        restore()
+        raise
+    if by_xclip:
+        time.sleep(1)  # xclip cannot say when the app has taken the text
+    elif not desktop.fetched.wait(3):
+        # Restoring now could make a slow app paste the earlier content.
+        return ("no app asked for the text, so it may not have been pasted; "
+                "it is still on the clipboard")
+    time.sleep(0.3)
+    try:
+        restore()
+    except Exception as error:
+        return f"pasted, but the earlier clipboard was not restored: {error}"
+    return "pasted"
 
 
 def png(image):
@@ -151,10 +232,41 @@ def scroll(x: int, y: int, direction: str, clicks: int = 3,
 
 
 @server.tool()
-def type_text(text: str) -> str:
-    """Type text into whatever has keyboard focus."""
+def type_text(text: str, terminal: bool = False) -> str:
+    """Type text at the keyboard focus. Long text is pasted instead, so set
+    terminal=true when the focus is in a terminal."""
+    text = text.replace("\r\n", "\n")
+    if len(text) > PASTE_OVER:
+        body = text.rstrip("\n")
+        try:
+            result = paste_text(body, terminal)
+        except NoClipboard:
+            pass  # type it instead
+        else:
+            if result == "pasted":
+                for _ in text[len(body):]:
+                    desktop.chord("enter")
+            return result
     desktop.type(text)
-    return "ok"
+    return "typed"
+
+
+@server.tool()
+def paste(text: str, terminal: bool = False, keys: str = "") -> str:
+    """Paste text at the keyboard focus; the clipboard is put back after. Set
+    terminal=true in a terminal (ctrl+shift+v, not ctrl+v); keys overrides the
+    shortcut. A terminal does not run pasted lines until you press enter."""
+    return paste_text(text.replace("\r\n", "\n"), terminal, keys)
+
+
+@server.tool()
+def read_clipboard() -> str:
+    """Return the clipboard's text exactly. To read text in an app, select it
+    and copy first (ctrl+c; ctrl+shift+c in a terminal)."""
+    text = clipboard_text()
+    if len(text) > CLIPBOARD_LIMIT:
+        return text[:CLIPBOARD_LIMIT] + "\n[cut off here]"
+    return text or "[the clipboard has no text]"
 
 
 @server.tool()

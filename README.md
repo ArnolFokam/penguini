@@ -45,6 +45,12 @@ spot before the agent clicks, drags or scrolls there. It is only a marker: your
 real pointer still moves too. The arrow itself swallows clicks, so it sits just
 off the point; you cannot click through the arrow.
 
+**Clipboard:** long text is pasted rather than typed, and the agent can copy
+text in an app and read it exactly. After pasting,
+what was on your clipboard is put back. Copying in an app replaces it, and what
+the agent reads is sent to Claude, so don't leave passwords there. It uses
+GNOME's own clipboard interface, with `xclip` as a fallback if it is installed.
+
 **Voice:** click Speak, talk, click Done. The words appear in the input; check
 them, then press Send. Speech is transcribed on this machine by faster-whisper
 (`PENGUINI_WHISPER` picks the model, default `small`; `PENGUINI_LANGUAGE`, e.g.

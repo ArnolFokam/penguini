@@ -86,18 +86,24 @@ def plan_text(steps, current):
 
 
 def action_text(name, args):
-    """One readable line for a tool call."""
-    at = f"({args.get('x')}, {args.get('y')})"
+    """One readable line for a tool call; the terminal log has the details."""
+    if name == "click":
+        if args.get("button") == "right":
+            return "Right-clicking"
+        return "Double-clicking" if args.get("count", 1) > 1 else "Clicking"
+    if name == "type_text":
+        text = " ".join(str(args.get("text", "")).split())
+        return f"Typing “{text[:60]}{'…' if len(text) > 60 else ''}”"
+    if name == "press_key":
+        return f"Pressing {str(args.get('keys', '')).title()}"
+    if name == "scroll":
+        return f"Scrolling {args.get('direction', '')}"
     return {
         "screenshot": "Looking at the screen",
-        "zoom": "Zooming in",
-        "click": f"Click {at}",
-        "move": f"Point at {at}",
-        "drag": "Drag",
-        "scroll": f"Scroll {args.get('direction', '')}",
-        "type_text": f"Type “{args.get('text', '')}”",
-        "press_key": f"Press {args.get('keys', '')}",
-        "wait": "Wait",
+        "zoom": "Looking closer",
+        "move": "Pointing",
+        "drag": "Dragging",
+        "wait": "Waiting",
     }.get(name, name)
 
 
@@ -132,23 +138,17 @@ class Agent:
         self.busy_since = None
         self.actions = 0
         self.streamed = False  # whether this request has streamed any text
-        self.at_line_start = True
         self.lock = threading.RLock()
 
     def tell_box(self, verb, text=""):
         escaped = text.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "")
         with self.lock:
             try:
-                self.box.stdin.write(f"{verb} {escaped}".rstrip("\n") + "\n"
-                                     if text else verb + "\n")
+                self.box.stdin.write(f"{verb} {escaped}\n" if text
+                                     else verb + "\n")
                 self.box.stdin.flush()
             except (OSError, ValueError):
                 pass
-
-    def note(self, text):
-        """Add a line of its own to the activity log."""
-        self.tell_box("add", ("" if self.at_line_start else "\n") + text + "\n")
-        self.at_line_start = True
 
     def command(self):
         driver = {"command": sys.executable,
@@ -178,8 +178,9 @@ class Agent:
             if self.busy_since:
                 return
             if not find_claude():
-                self.note("Claude Code is not installed. Install it, sign in, "
-                          "and send your request again.")
+                self.tell_box(
+                    "note", "Claude Code is not installed. Install it, sign in, "
+                    "and send your request again.")
                 self.tell_box("idle")
                 return
             if self.process is None or self.process.poll() is not None:
@@ -190,10 +191,10 @@ class Agent:
                                  daemon=True).start()
             self.busy_since, self.actions = time.monotonic(), 0
             log(f"you: {text}")
-            self.streamed, self.at_line_start = False, True
+            self.streamed = False
             self.tell_box("clear")
             self.tell_box("busy")
-            self.note(f"You: {text}")
+            self.tell_box("you", text)
             message = {"type": "user",
                        "message": {"role": "user", "content": text}}
             self.process.stdin.write(json.dumps(message) + "\n")
@@ -213,29 +214,27 @@ class Agent:
                     pass
             process.wait()
         log(f"stopped: {reason}")
-        self.note(f"Stopped: {reason}")
+        self.tell_box("note", f"Stopped: {reason}")
         self.tell_box("idle")
 
     def finish(self, text):
         self.busy_since = None
         log(f"penguini: {text}")
         if not self.streamed:  # otherwise the reply is already on screen
-            self.note(text)
+            self.tell_box("add", text)
         self.tell_box("idle")
 
     def stream(self, event):
         """Show the model's words as they are generated."""
         kind = event.get("type")
         if kind == "content_block_start":
-            if event["content_block"]["type"] == "text" and not self.at_line_start:
-                self.tell_box("add", "\n")
-                self.at_line_start = True
+            if event["content_block"]["type"] == "text":
+                self.tell_box("add", "\n\n")  # apart from any text before it
         elif kind == "content_block_delta":
             text = event["delta"].get("text")
             if event["delta"].get("type") == "text_delta" and text:
                 self.tell_box("add", text)
                 self.streamed = True
-                self.at_line_start = text.endswith("\n")
 
     def read(self, process):
         for line in process.stdout:
@@ -268,7 +267,8 @@ class Agent:
                                 block["input"].get("current", 1)))
                         else:
                             self.actions += 1
-                            self.note("• " + action_text(name, block["input"]))
+                            self.tell_box(
+                                "action", action_text(name, block["input"]))
                 if self.actions > MAX_ACTIONS:
                     self.stop(f"more than {MAX_ACTIONS} actions")
             elif kind == "result":
@@ -319,7 +319,7 @@ class Microphone:
                 self.voice.start()
             except Exception as error:  # keep the app running without a mic
                 log(f"microphone: {error}")
-                self.agent.note(f"Microphone: {error}")
+                self.agent.tell_box("note", f"Microphone: {error}")
                 self.agent.tell_box("heard")
                 return
             self.timer = threading.Timer(MAX_RECORDING, self.stop)
@@ -340,7 +340,7 @@ class Microphone:
             text = self.voice.transcribe(samples)
         except Exception as error:
             log(f"transcription: {error}")
-            self.agent.note(f"Could not transcribe: {error}")
+            self.agent.tell_box("note", f"Could not transcribe: {error}")
         if not text:
             log("heard nothing")
         self.agent.tell_box("heard", text)

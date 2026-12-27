@@ -78,35 +78,12 @@ printf 'request open spotify\nrequest play focus\nstop\n' | diff - "$out" ||
 echo idle >&3
 sleep 0.3
 
-# The Loop box says when it is turned on and off, and leaves typing alone.
-geometry
-xdotool mousemove $((X + 35)) $((Y + HEIGHT - 20)) click 1
-sleep 0.3
-[ "$(tail -1 "$out")" = "loop on" ] || fail "loop not on"
-xdotool mousemove $((X + 35)) $((Y + HEIGHT - 20)) click 1
-sleep 0.3
-[ "$(tail -1 "$out")" = "loop off" ] || fail "loop not off"
-
-# Voice: Speak, Done, and the words land in the input, not yet sent.
-echo voice >&3
-sleep 0.3
-geometry
-mic_x=$((X + 35)) mic_y=$((Y + HEIGHT - 20))
-xdotool mousemove $mic_x $mic_y click 1
-sleep 0.3
-xdotool mousemove $mic_x $mic_y click 1
-sleep 0.3
-[ "$(tail -2 "$out")" = "$(printf 'mic start\nmic stop')" ] || fail "mic buttons"
-echo "heard open notion" >&3
-sleep 0.3
-[ "$(tail -1 "$out")" = "mic stop" ] || fail "sent without asking"
-xdotool key Return
-sleep 0.3
-[ "$(tail -1 "$out")" = "request open notion" ] || fail "spoken words not sent"
+# Once idle again, typing works.
 xdotool type 'again'
 xdotool key Return
 sleep 0.3
 [ "$(tail -1 "$out")" = "request again" ] || fail "not ready after idle"
+
 # Minimize, with a window manager to do it: the box leaves the screen.
 openbox >/dev/null 2>&1 &
 wm=$!

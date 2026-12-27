@@ -8,12 +8,8 @@
  *   add <text>    more of the reply, in Markdown, as it streams in
  *   action <text> something the agent is doing
  *   note <text>   a message from the app, such as why it stopped
- *   voice         voice input is available: show the Speak button
- *   heard <text>  what was said since "mic start" (may be empty)
  * where <text> has newlines and backslashes C-escaped.
- * The Speak button writes "mic start" and "mic stop" lines. Minimizing the box
- * writes "hidden", and bringing it back "shown". The Loop box writes "loop on" and
- * "loop off".
+ * Minimizing the box writes "hidden", and bringing it back "shown".
  *
  * It uses the X11 backend (XWayland on a Wayland desktop) because a native
  * Wayland window on GNOME cannot keep itself on top or move itself. */
@@ -42,44 +38,7 @@ static gboolean busy;
 static GtkWidget *text_view, *send_button;
 static GtkWidget *input_scroll, *plan_label, *log_scroll, *log_view;
 static gboolean expanded;
-static GtkWidget *mic_button, *loop_check;
-static gboolean recording;
 static gboolean hidden;
-
-static void loop_toggled(GtkToggleButton *check, gpointer data) {
-	(void)data;
-	gboolean on = gtk_toggle_button_get_active(check);
-	puts(on ? "loop on" : "loop off");
-	fflush(stdout);
-	/* While busy it can only be turned off, so the agent cannot turn it on. */
-	gtk_widget_set_sensitive(GTK_WIDGET(check), on || !busy);
-}
-
-static void mic_clicked(GtkButton *button, gpointer data) {
-	(void)data;
-	recording = !recording;
-	puts(recording ? "mic start" : "mic stop");
-	fflush(stdout);
-	gtk_button_set_label(button, recording ? "● Done" : "Transcribing…");
-	gtk_widget_set_sensitive(GTK_WIDGET(button), recording);
-}
-
-/* Put the words in the input, for the user to check before sending. */
-static void heard(const char *words) {
-	recording = FALSE;
-	gtk_button_set_label(GTK_BUTTON(mic_button), "Speak");
-	gtk_widget_set_sensitive(mic_button, !busy);
-	if (*words == '\0') {
-		return;
-	}
-	GtkTextBuffer *buffer =
-		gtk_text_view_get_buffer(GTK_TEXT_VIEW(text_view));
-	if (gtk_text_buffer_get_char_count(buffer) > 0) {
-		gtk_text_buffer_insert_at_cursor(buffer, " ", -1);
-	}
-	gtk_text_buffer_insert_at_cursor(buffer, words, -1);
-	gtk_widget_grab_focus(text_view);
-}
 
 /* Make room for the plan and activity the first time there is some. */
 static void expand(void) {
@@ -107,10 +66,6 @@ static gboolean state_changed(GtkWidget *window, GdkEventWindowState *event,
 		return FALSE;
 	}
 	hidden = event->new_window_state & GDK_WINDOW_STATE_ICONIFIED;
-	/* The Done button is about to disappear, so finish the recording. */
-	if (hidden && recording) {
-		mic_clicked(GTK_BUTTON(mic_button), NULL);
-	}
 	if (!hidden) {
 		gtk_window_set_urgency_hint(GTK_WINDOW(window), FALSE);
 	}
@@ -254,9 +209,6 @@ static void set_busy(gboolean value) {
 	busy = value;
 	gtk_widget_set_sensitive(text_view, !busy);
 	gtk_button_set_label(GTK_BUTTON(send_button), busy ? "Stop" : "Send");
-	gtk_widget_set_sensitive(mic_button, !busy || recording);
-	gtk_widget_set_sensitive(loop_check, !busy ||
-		gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(loop_check)));
 	/* A request ended out of sight: ask GNOME to say so. */
 	if (hidden && !busy) {
 		gtk_window_set_urgency_hint(
@@ -376,14 +328,6 @@ static gboolean status_received(GIOChannel *channel, GIOCondition condition,
 	line[strcspn(line, "\n")] = '\0';
 	if (strcmp(line, "busy") == 0 || strcmp(line, "idle") == 0) {
 		set_busy(line[0] == 'b');
-	} else if (strcmp(line, "voice") == 0) {
-		gtk_widget_show(mic_button);
-	} else if (strcmp(line, "heard") == 0) {
-		heard("");
-	} else if (g_str_has_prefix(line, "heard ")) {
-		char *text = g_strcompress(line + 6);
-		heard(text);
-		g_free(text);
 	} else if (strcmp(line, "clear") == 0) {
 		gtk_widget_hide(plan_label);
 		end_reply();
@@ -520,16 +464,6 @@ int main(int argc, char **argv) {
 	send_button = send;
 	g_signal_connect(send, "clicked", G_CALLBACK(send_clicked), view);
 	gtk_box_pack_end(GTK_BOX(footer), send, FALSE, FALSE, 0);
-	mic_button = gtk_button_new_with_label("Speak");
-	gtk_widget_set_no_show_all(mic_button, TRUE);
-	g_signal_connect(mic_button, "clicked", G_CALLBACK(mic_clicked), NULL);
-	gtk_box_pack_start(GTK_BOX(footer), mic_button, FALSE, FALSE, 0);
-	loop_check = gtk_check_button_new_with_label("Loop");
-	gtk_widget_set_focus_on_click(loop_check, FALSE);
-	gtk_widget_set_tooltip_text(loop_check,
-		"Keep working, checking the result, until the task is done");
-	g_signal_connect(loop_check, "toggled", G_CALLBACK(loop_toggled), NULL);
-	gtk_box_pack_start(GTK_BOX(footer), loop_check, FALSE, FALSE, 0);
 	gtk_box_pack_start(GTK_BOX(column), footer, FALSE, FALSE, 0);
 
 	gtk_widget_show_all(window);

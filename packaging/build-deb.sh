@@ -43,12 +43,12 @@ Architecture: amd64
 Maintainer: Penguini maintainers <noreply@github.com>
 Depends: python3 (>= 3.10), python3 (<< 3.11), python3-gi, python3-pil,
  gir1.2-glib-2.0, gir1.2-gstreamer-1.0, gstreamer1.0-plugins-base,
- gstreamer1.0-plugins-good, gstreamer1.0-pipewire, libgtk-3-0, libc6 (>= 2.34),
+ gstreamer1.0-pipewire, libgtk-3-0, libc6 (>= 2.34),
  libglib2.0-bin, procps
 Section: utils
 Priority: optional
 Description: Let Claude work your GNOME desktop
- Type or speak a request; Claude Code carries it out with the screen, mouse and
+ Type a request; Claude Code carries it out with the screen, mouse and
  keyboard. Needs GNOME on Wayland and a signed-in Claude Code.
 CONTROL
 # Python writes caches at run time; remove them along with the package.

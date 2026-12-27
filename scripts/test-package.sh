@@ -12,10 +12,10 @@ docker run --rm -v "$deb:/tmp/penguini.deb:ro" ubuntu:22.04 sh -ec '
 	test -x /usr/bin/penguini
 	cd /usr/lib/penguini/agent
 	/usr/lib/penguini/venv/bin/python -B -c "
-import mcp.server.fastmcp, faster_whisper, PIL, penguini, voice
+import mcp.server.fastmcp, PIL, penguini
 from mutter import Gst
 Gst.init(None)
-for name in (\"pipewiresrc\", \"pulsesrc\", \"videoconvert\", \"audioresample\", \"appsink\"):
+for name in (\"pipewiresrc\", \"videoconvert\", \"appsink\"):
     assert Gst.ElementFactory.find(name), name
 assert penguini.BOX.exists() and penguini.GHOST.exists()
 "

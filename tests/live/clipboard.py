@@ -39,6 +39,7 @@ def child_window():
     top = Gtk.Window(title="Penguini clipboard test")
     top.set_default_size(600, 400)
     top.add(view)
+    top.fullscreen()  # so that a click in the middle of a screen lands on it
     top.show_all()
     top.present()
 
@@ -64,7 +65,20 @@ def child_shell(folder):
     os.execvp("bash", ["bash", "--norc", "--noprofile"])
 
 
+def click_middle(desktop):
+    """Focus the full-screen window: GNOME may not do so for a new one."""
+    width, height, _ = desktop.frame(0)
+    desktop.move(0, width / 2, height / 2)
+    time.sleep(0.3)
+    desktop.button("left", True)
+    desktop.button("left", False)
+
+
 def window_test(driver, other, earlier):
+    # GNOME opens a new window on the pointer's monitor.
+    width, height, _ = driver.desktop.frame(0)
+    driver.desktop.move(0, width / 2, height / 2)
+    time.sleep(0.3)
     child = subprocess.Popen([sys.executable, __file__, "child-window"],
                              stdout=subprocess.PIPE, text=True)
     state = [False, ""]
@@ -89,6 +103,7 @@ def window_test(driver, other, earlier):
     threading.Thread(target=follow, daemon=True).start()
     try:
         time.sleep(1.5)
+        click_middle(driver.desktop)
         for name, offers in earlier.items():
             clear()
             other.offer(offers)
@@ -124,10 +139,12 @@ def window_test(driver, other, earlier):
 def terminal_test(driver, other, earlier):
     with tempfile.TemporaryDirectory() as folder:
         a, b, c = (Path(folder, n) for n in "abc")
-        subprocess.run(["gnome-terminal", "--", sys.executable,
+        subprocess.run(["gnome-terminal", "--full-screen", "--", sys.executable,
                         str(Path(__file__).resolve()), "child-shell", folder],
                        check=True)
         time.sleep(2.5)
+        click_middle(driver.desktop)
+        time.sleep(0.5)
         driver.desktop.type(NONCE)  # no Enter: harmless wherever it lands
         time.sleep(1.5)
         if not Path(folder, "ready").exists():
@@ -180,8 +197,12 @@ def main():
         earlier["an earlier picture"] = {"image/png": picture.getvalue()}
     try:
         test = terminal_test if "terminal" in sys.argv else window_test
+        # Hide the other windows (Super+D), so the test's cannot open behind.
+        real.chord("super+d")
+        time.sleep(1)
         test(driver, other, earlier)
     finally:
+        real.chord("super+d")  # bring the windows back
         other.offer(saved)
         time.sleep(1)
     sys.exit(1 if failures else 0)

@@ -9,8 +9,7 @@ desktop using the screen, mouse and keyboard.
     sudo apt install ./penguini_amd64.deb
 
 Then start **Penguini** from the applications menu, or run `penguini`. You also
-need [Claude Code](https://claude.com/claude-code), signed in. The speech model
-is downloaded the first time the app starts. To remove it:
+need [Claude Code](https://claude.com/claude-code), signed in. To remove it:
 `sudo apt remove penguini`.
 
 ## Run from a checkout
@@ -23,18 +22,12 @@ Needs GNOME on Wayland (tried on 22.04) and a signed-in Claude Code.
 Screenshots of your monitors are sent to Claude.
 
 **Stop:** Super+Shift+Escape from anywhere, or the box's Stop button. Closing
-the box also stops it. A request also stops after 80 actions or 10 minutes (in
-loop mode each turn has these limits).
+the box also stops it. A request also stops after 10 minutes.
 
 **Minimize:** **–** hides Penguini from every screen, phantom cursor included.
 Click its icon in the dock to bring it back. The agent keeps working while it is
 hidden, and Super+Shift+Escape still stops it. When a request ends, check it: the
 agent may be waiting for your answer.
-
-**Loop mode:** tick **Loop** before sending. The agent sets an objective with
-success criteria, then repeats: plan and act, then evaluate and reflect, until
-the criteria are met. It pauses when it needs your answer. It gives up after 10
-rounds or an hour. Unticking Loop lets the current turn finish and ends there.
 
 **It acts on your real, logged-in desktop.** It is told to ask before sending,
 deleting, buying or entering passwords. That is an instruction to the model, not
@@ -50,11 +43,6 @@ text in an app and read it exactly. After pasting,
 what was on your clipboard is put back. Copying in an app replaces it, and what
 the agent reads is sent to Claude, so don't leave passwords there. It uses
 GNOME's own clipboard interface, with `xclip` as a fallback if it is installed.
-
-**Voice:** click Speak, talk, click Done. The words appear in the input; check
-them, then press Send. Speech is transcribed on this machine by faster-whisper
-(`PENGUINI_WHISPER` picks the model, default `small`; `PENGUINI_LANGUAGE`, e.g.
-`en`, skips language detection). Recording stops by itself after a minute.
 
 While it works, the box shows the agent's plan as a checklist, with what it says
 and does streaming underneath.
@@ -79,7 +67,6 @@ tag to publish a release:
 | `agent/penguini.py` | box to Claude Code, stop shortcut, limits |
 | `agent/driver.py` | the tools the model gets (an MCP server) |
 | `agent/mutter.py` | screen capture and input through GNOME |
-| `agent/voice.py` | microphone and speech to text |
 | `ui/prompt.c` | the floating box |
 | `ui/ghost.c` | the phantom cursor |
 | `docker/`, `scripts/` | setup and container build |

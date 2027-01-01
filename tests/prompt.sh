@@ -97,5 +97,12 @@ xdotool windowactivate "$id"
 sleep 0.5
 xdotool search --onlyvisible --name '^Penguini$' >/dev/null || fail "not restored"
 [ "$(tail -1 "$out")" = "shown" ] || fail "did not say shown"
+# The app can bring it back, as it does when another agent starts a task.
+xdotool mousemove $((X + WIDTH - 70)) $((Y + 22)) click 1
+sleep 0.5
+echo show >&3
+sleep 0.5
+xdotool search --onlyvisible --name '^Penguini$' >/dev/null || fail "not brought back"
+[ "$(tail -1 "$out")" = "shown" ] || fail "did not say shown again"
 kill $wm
 echo "PASS"

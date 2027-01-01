@@ -2,6 +2,7 @@
  * It writes "request <text>" or "stop" lines to stdout. From stdin it reads:
  *   busy          a request is running
  *   idle          it has finished
+ *   show          bring the box back if it is minimized
  *   clear         forget the previous plan; the conversation stays
  *   plan <text>   show this plan, replacing the last one
  *   you <text>    what the user asked
@@ -328,6 +329,9 @@ static gboolean status_received(GIOChannel *channel, GIOCondition condition,
 	line[strcspn(line, "\n")] = '\0';
 	if (strcmp(line, "busy") == 0 || strcmp(line, "idle") == 0) {
 		set_busy(line[0] == 'b');
+	} else if (strcmp(line, "show") == 0) {
+		gtk_window_present(
+			GTK_WINDOW(gtk_widget_get_toplevel(text_view)));
 	} else if (strcmp(line, "clear") == 0) {
 		gtk_widget_hide(plan_label);
 		end_reply();

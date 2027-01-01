@@ -59,10 +59,11 @@ def start_app():
     """Open Penguini, to stay open after us, and connect to it."""
     STATE.mkdir(parents=True, exist_ok=True)
     log = STATE / "app.log"
+    env = dict(desktop_environment(), PENGUINI_CLOSE_WHEN_DONE="1")
     with open(os.open(log, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600),
               "w") as out:
         app = subprocess.Popen(
-            APP, env=desktop_environment(), cwd=STATE, start_new_session=True,
+            APP, env=env, cwd=STATE, start_new_session=True,
             stdin=subprocess.DEVNULL, stdout=out, stderr=out)
     deadline = time.monotonic() + START_SECONDS
     while time.monotonic() < deadline:
@@ -105,7 +106,8 @@ def run_task(task: str, wait_seconds: int = 50) -> dict:
     """Have Penguini do a task on the desktop, opening it if needed. Returns its id, state (running,
     done or stopped), reply and recent actions. "done" means it finished its
     turn: read the reply to see whether it succeeded or needs the user. If
-    still running after wait_seconds, call task_status."""
+    still running after wait_seconds, call task_status. A Penguini opened for
+    you closes soon after you get the result."""
     return call("run", wait_seconds, task=task)
 
 

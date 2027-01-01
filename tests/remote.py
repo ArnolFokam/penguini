@@ -6,6 +6,7 @@ import socket
 import stat
 import sys
 import tempfile
+import threading
 import time
 import types
 from pathlib import Path
@@ -27,7 +28,10 @@ for line in sys.stdin:
         print(json.dumps({"type": "assistant",
                           "message": {"content": [use]}}), flush=True)
         time.sleep(60)
-    print(json.dumps({"type": "result", "result": "did it"}), flush=True)
+    reply = "did it"
+    if text.endswith("ask for permission"):
+        reply = "May I send it?\\nNEEDS USER"
+    print(json.dumps({"type": "result", "result": reply}), flush=True)
 """
 
 
@@ -138,6 +142,33 @@ def main():
         stopped = call(op="stop", id=slow["id"])
         assert stopped["state"] == "stopped" and not agent.busy_since, stopped
         assert "no such task" in call(op="status", id=first["id"])["error"]
+
+        # A copy opened for an agent closes after the agent has the result.
+        closed = []
+        agent.close = lambda: closed.append(True)
+        penguini.CLOSE_AFTER = 0.2
+        threading.Thread(target=agent.watch, daemon=True).start()
+        call(op="run", task="x", wait=10)
+        time.sleep(1.5)
+        assert not closed, "closed a copy the user opened"
+        agent.close_when_done = True
+        slow = call(op="run", task="slow", wait=1)
+        time.sleep(1.5)
+        assert not closed, "closed during a task"
+        call(op="stop", id=slow["id"])
+        time.sleep(1.5)
+        assert closed == [True], closed
+        closed.clear()
+        call(op="run", task="ask for permission", wait=10)
+        time.sleep(1.5)
+        assert not closed, "closed while the user was being asked"
+        call(op="run", task="x", wait=0)  # ends before the agent collects it
+        time.sleep(2.5)
+        assert not closed, "closed before the agent had the result"
+        user("I am using this now")
+        call(op="run", task="x", wait=10)
+        time.sleep(1.5)
+        assert not closed and not agent.close_when_done
 
         assert "empty" in call(op="run", task="  ")["error"]
         assert "unknown" in call(op="rm")["error"]

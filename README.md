@@ -57,7 +57,9 @@ From a checkout, use the full path to `./penguini` instead. Other clients run
 `penguini mcp` as a stdio server. The tools are `run_task`, `task_status` and
 `stop_task`.
 
-- You need not open Penguini first: `run_task` opens it, and it stays open. It
+- You need not open Penguini first: `run_task` opens it, and it closes 10
+  seconds after the agent gets the result. It stays open if it needs you, if you
+  have typed in it, or if you opened it yourself. It
   takes one task at a time, and the box appears, showing the task, so you can
   stop it. Stop and Super+Shift+Escape end a task. Closing the box does not keep
   agents out, since the next task opens it again: for that, remove the MCP

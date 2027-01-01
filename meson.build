@@ -1,5 +1,5 @@
 project('penguini', 'c',
-  version: '0.3.0',
+  version: '0.3.1',
   meson_version: '>=0.61',
   default_options: ['c_std=c11', 'warning_level=2', 'werror=true'])
 
